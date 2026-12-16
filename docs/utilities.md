@@ -24,7 +24,7 @@ The slicer keeps all frames whose `Id` falls within `[frame_start, frame_end]` (
 | `PasefFrameMsMsInfo` | Rows referencing deleted frames are deleted |
 | `DiaFrameMsMsInfo` | Rows referencing deleted frames are deleted |
 | `PrmFrameMsMsInfo` | Rows referencing deleted frames are deleted |
-| `Precursors` | Orphaned rows (parent frame deleted) are removed |
+| `Precursors` | Removed when the parent frame is deleted, or when any of their PASEF MS/MS frames is outside the range (with a warning giving the count) |
 | PASEF MS/MS `Frames` | A frame in the range whose precursors all came from an MS1 frame before the range is deleted too (it would have no `PasefFrameMsMsInfo` rows left) |
 | `DiaFrameMsMsWindows` | Orphaned window groups are removed |
 | `Segments` | Clipped to the kept frames: `FirstFrame`/`LastFrame` are clamped, segments outside are deleted |
@@ -43,6 +43,13 @@ by five MS/MS frames, all its own.
 
 So `18..40`, `29..62` and `7..40` each start on an MS1 frame and each still drops five MS/MS
 frames: 19-23 belong to MS1 frame 7, 30-34 to frame 18, and 8-12 to frame 1.
+
+A DDA precursor is also dropped when its PASEF MS/MS frames are not all inside the range, so that
+no kept precursor has only part of its MS/MS data; the slicer logs a warning with the count and
+up to the first ten IDs. On `tests/data/example_dda.d`, `1..20` drops five precursors this way
+(53, 57, 58, 59 and 60, each with an MS/MS frame after frame 20) and `1..40` drops six. No
+MS/MS frame was dropped by this in either slice, since each kept frame still has other
+precursors.
 
 To keep a given MS/MS frame, the range must include its precursors' parent MS1 frame, which for
 those lead-in frames is the MS1 frame before the one they follow: `1..40` drops nothing, while

@@ -1,3 +1,4 @@
+import logging
 import os
 import shutil
 import sqlite3
@@ -25,8 +26,10 @@ def test_slice_removes_precursors_without_msms(tmp_path):
         assert (
             conn.execute("SELECT COUNT(*) FROM Precursors p WHERE NOT EXISTS (SELECT 1 FROM PasefFrameMsMsInfo i WHERE i.Precursor = p.Id)").fetchone()[0] == 0
         )
-        assert conn.execute("SELECT COUNT(*) FROM Precursors").fetchone()[0] == 60
-        assert conn.execute("SELECT COUNT(*) FROM PasefFrameMsMsInfo").fetchone()[0] == 109
+        # 60 precursors have a parent in 1..20; five of them (53, 57-60) also have an MS/MS frame
+        # after frame 20 and are dropped with their 7 in-range rows.
+        assert conn.execute("SELECT COUNT(*) FROM Precursors").fetchone()[0] == 55
+        assert conn.execute("SELECT COUNT(*) FROM PasefFrameMsMsInfo").fetchone()[0] == 102
         assert [row[0] for row in conn.execute("SELECT Id FROM Frames ORDER BY Id")] == list(range(1, 21))
 
     with DDA(TEST_DATA) as source, DDA(dest) as sliced:
@@ -35,6 +38,38 @@ def test_slice_removes_precursors_without_msms(tmp_path):
             actual = sliced.precursors[precursor_id].merged_peaks()
             assert actual.shape == shape
             np.testing.assert_array_equal(actual, expected)
+
+
+@SKIP_NO_DATA
+def test_slice_drops_precursors_with_msms_frames_outside_the_range(tmp_path, caplog):
+    """A precursor with any PASEF MS/MS frame outside the slice is dropped, not kept partial."""
+    with closing(sqlite3.connect(TEST_DATA / "analysis.tdf")) as src:
+        # Read from the source: precursors with a parent in 1..20 and MS/MS frames on both sides of 20.
+        straddling = [
+            r[0]
+            for r in src.execute(
+                "SELECT p.Id FROM Precursors p WHERE p.Parent BETWEEN 1 AND 20"
+                " AND EXISTS (SELECT 1 FROM PasefFrameMsMsInfo i WHERE i.Precursor = p.Id AND i.Frame <= 20)"
+                " AND EXISTS (SELECT 1 FROM PasefFrameMsMsInfo i WHERE i.Precursor = p.Id AND i.Frame > 20)"
+                " ORDER BY p.Id"
+            )
+        ]
+    assert straddling == [53, 57, 58, 59, 60]
+
+    dest = tmp_path / "sliced.d"
+    with caplog.at_level(logging.WARNING, logger="tdfpy.slicer"):
+        slice_d_folder(TEST_DATA, dest, frame_start=1, frame_end=20)
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert "dropping 5 precursor(s)" in warnings[0]
+
+    with DDA(TEST_DATA) as source, DDA(dest) as sliced:
+        kept = {p.precursor_id for p in sliced.precursors}
+        assert kept.isdisjoint(straddling)
+        assert 53 not in kept
+        # Every kept precursor has all of its source PASEF MS/MS rows.
+        for precursor in sliced.precursors:
+            assert len(precursor.pasef_frame_msms_infos) == len(source.precursors[precursor.precursor_id].pasef_frame_msms_infos)
 
 
 @pytest.mark.parametrize("mode", ["dia", "prm"])

@@ -52,6 +52,12 @@ def slice_d_folder(
     ``PasefFrameMsMsInfo`` rows; such frames are dropped, since the DDA
     reader can reach MS/MS data only through a precursor.
 
+    A DDA precursor whose PASEF MS/MS rows are not all inside the range is
+    dropped too, with a logged warning giving the count: keeping it would keep
+    only part of its MS/MS data, so its merged spectrum would be silently
+    partial. Slicing frames 1..20 of ``tests/data/example_dda.d`` drops five
+    precursors this way.
+
     Args:
         source_dir: Path to the source .d folder.
         dest_dir: Path for the output .d folder (must not already exist).
@@ -260,6 +266,19 @@ def _filter_sqlite(conn: sqlite3.Connection, frame_start: int, frame_end: int) -
         (frame_start, frame_end),
     )
 
+    # Precursors with PASEF MS/MS rows outside the slice, read before those rows are deleted.
+    # Keeping one would keep only part of its MS/MS data, so its merged spectrum would be
+    # silently partial; it is dropped below instead.
+    straddling: set[int] = set()
+    if _table_exists(conn, "PasefFrameMsMsInfo"):
+        straddling = {
+            r[0]
+            for r in conn.execute(
+                "SELECT DISTINCT Precursor FROM PasefFrameMsMsInfo WHERE Frame < ? OR Frame > ?",
+                (frame_start, frame_end),
+            )
+        }
+
     # Delete from tables that directly reference Frame IDs.
     for table, col in _FRAME_DEPENDENT_TABLES:
         if _table_exists(conn, table):
@@ -288,15 +307,28 @@ def _filter_sqlite(conn: sqlite3.Connection, frame_start: int, frame_end: int) -
             conn.execute(
                 "DELETE FROM Precursors WHERE NOT EXISTS (SELECT 1 FROM PasefFrameMsMsInfo WHERE Precursor = Precursors.Id)",
             )
+            # Remove precursors whose MS/MS frames are only partly inside the slice.
+            partial = sorted(straddling & {r[0] for r in conn.execute("SELECT Id FROM Precursors")})
+            if partial:
+                logger.warning(
+                    "slice_d_folder: dropping %d precursor(s) whose PASEF MS/MS frames are not all in [%d, %d] (e.g. %s); "
+                    "keeping them would keep only part of their MS/MS data.",
+                    len(partial),
+                    frame_start,
+                    frame_end,
+                    partial[:10],
+                )
+                conn.executemany("DELETE FROM PasefFrameMsMsInfo WHERE Precursor = ?", [(i,) for i in partial])
+                conn.executemany("DELETE FROM Precursors WHERE Id = ?", [(i,) for i in partial])
 
     # A PASEF MS/MS frame whose rows all went with their precursors (parent MS1 frame outside
-    # the slice) can no longer be read: the DDA reader reaches MS/MS data only through
+    # the slice, or MS/MS frames only partly inside it) can no longer be read: the DDA reader reaches MS/MS data only through
     # precursors. Drop the frame rather than keep it without its PasefFrameMsMsInfo rows.
     if pasef_frames:
         orphaned = sorted(pasef_frames - {r[0] for r in conn.execute("SELECT DISTINCT Frame FROM PasefFrameMsMsInfo")})
         if orphaned:
             logger.info(
-                "slice_d_folder: dropping %d PASEF MS/MS frame(s) whose precursors' MS1 frames are outside the slice (e.g. %s).",
+                "slice_d_folder: dropping %d PASEF MS/MS frame(s) whose precursors were all dropped (e.g. %s).",
                 len(orphaned),
                 orphaned[:10],
             )

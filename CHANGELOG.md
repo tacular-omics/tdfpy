@@ -31,6 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   leave `Precursors.Parent` pointing at a frame that is not in the slice, which `DDA` cannot open
   (it reads the parent frame's retention time and mobility calibration). A slice left with no
   frames raises `TdfpyError` and removes the partial destination.
+- `slice_d_folder` now drops a DDA precursor whose PASEF MS/MS frames are not all inside the
+  range, and logs a warning with the count, instead of keeping it with only its in-range
+  `PasefFrameMsMsInfo` rows. Its merged spectrum used to be silently partial: slicing frames
+  1..20 of `tests/data/example_dda.d` kept precursor 53 with 309 of its 600 merged peaks. That
+  slice now drops five precursors (53, 57, 58, 59, 60) and keeps 55.
 
 ## [5.2.0] (2026-11-16)
 
