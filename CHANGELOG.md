@@ -21,7 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Remove DDA precursors with no retained MS/MS frames when slicing an acquisition.
+- Remove DDA precursors with no retained MS/MS frames when slicing an acquisition. Contributed by
+  @MdMahadi-hasan in #98.
 - `slice_d_folder` now keeps `Segments` and the PASEF MS/MS frames in step with the kept frames
   (#101). `Segments.FirstFrame`/`LastFrame` are clipped to the kept frames, and segments outside
   them are deleted; they used to keep the source's values (`(1, 1, 710, 0)` for frames 21..40 of
@@ -30,12 +31,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the 18 MS/MS frames in that slice had lost their rows. Keeping their precursors instead would
   leave `Precursors.Parent` pointing at a frame that is not in the slice, which `DDA` cannot open
   (it reads the parent frame's retention time and mobility calibration). A slice left with no
-  frames raises `TdfpyError` and removes the partial destination.
+  frames raises `TdfpyError` and removes the partial destination. Contributed by @ritanjay in
+  #103.
 - `slice_d_folder` now drops a DDA precursor whose PASEF MS/MS frames are not all inside the
   range, and logs a warning with the count, instead of keeping it with only its in-range
   `PasefFrameMsMsInfo` rows. Its merged spectrum used to be silently partial: slicing frames
   1..20 of `tests/data/example_dda.d` kept precursor 53 with 309 of its 600 merged peaks. That
-  slice now drops five precursors (53, 57, 58, 59, 60) and keeps 55.
+  slice now drops five precursors (53, 57, 58, 59, 60) and keeps 55 (#109).
 
 ## [5.2.0] (2026-11-16)
 
