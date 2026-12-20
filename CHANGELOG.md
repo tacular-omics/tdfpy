@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.3.0] (2026-12-19)
+
 ### Added
 
 - `isolation_mz=` on `DiaWindowLookup.query` and `PrmTransitionLookup.query`, and
